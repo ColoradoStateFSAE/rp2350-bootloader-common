@@ -25,8 +25,8 @@ uint8_t encodeChar(char c) {
     return 0;
 }
 
-CANMessage getAnnounceMsg() {
-    std::string name = NAME.substr(0, 8);
+CANMessage getAnnounceMsg(string name) {
+    std::string name = string(NAME).substr(0, 8);
     name.resize(8, '\0');
 
     bootloader_bootloader_t message;
