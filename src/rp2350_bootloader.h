@@ -15,7 +15,7 @@ const uint8_t MUX_WRITE         = 6;
 const uint8_t MUX_WRITE_OK      = 7;
 
 // Custom 6 bit character encoding
-uint8_t encodeChar(char c) {
+static inline uint8_t encodeChar(char c) {
     if (c >= 'a' && c <= 'z') c -= 32; 
     if (c >= 'A' && c <= 'Z') return c - 'A' + 1;
     if (c >= '0' && c <= '9') return c - '0' + 27;
@@ -25,7 +25,7 @@ uint8_t encodeChar(char c) {
     return 0;
 }
 
-CANMessage getAnnounceMsg(std::string name) {
+static inline CANMessage getAnnounceMsg(std::string name) {
     name.resize(8, '\0');
 
     bootloader_bootloader_t message;

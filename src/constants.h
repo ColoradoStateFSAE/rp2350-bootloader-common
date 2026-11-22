@@ -1,3 +1,5 @@
+#pragma once
+
 #define CAN_SCK_PIN  10
 #define CAN_MOSI_PIN 11
 #define CAN_MISO_PIN 12
