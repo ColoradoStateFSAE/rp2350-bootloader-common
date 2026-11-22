@@ -1,0 +1,9 @@
+{
+    "name": "rp2350-bootloader-common",
+    "version": "0.1.0",
+    "frameworks": "arduino",
+    "platforms": "raspberrypi",
+    "dependencies": {
+        "pierremolinaro/ACAN2515": "^2.1.5"
+    }
+}
