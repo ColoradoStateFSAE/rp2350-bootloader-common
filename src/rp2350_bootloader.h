@@ -25,7 +25,7 @@ uint8_t encodeChar(char c) {
     return 0;
 }
 
-CANMessage getAnnounceMsg(string name) {
+CANMessage getAnnounceMsg(std::string name) {
     std::string name = string(NAME).substr(0, 8);
     name.resize(8, '\0');
 
