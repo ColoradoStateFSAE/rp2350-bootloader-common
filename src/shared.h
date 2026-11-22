@@ -2,7 +2,6 @@
 #include <Arduino.h>
 #include <ACAN2515.h>
 #include <string>
-#include "setup.h"
 #include "./dbc/bootloader/bootloader.h"
 
 const uint8_t MUX_ANNOUNCE      = 1;
