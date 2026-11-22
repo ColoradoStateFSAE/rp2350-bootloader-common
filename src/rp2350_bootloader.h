@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include <ACAN2515.h>
+#include <string>
 #include "constants.h"
 #include "flash_layout.h"
 #include "dbc/bootloader/bootloader.h"
