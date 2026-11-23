@@ -21,46 +21,38 @@
     __stack (== StackTop)
 */
 
-FLASH_BASE   = 0x10000000;
 
-BOOT_BASE    = FLASH_BASE;
-BOOT_SIZE    = 64K;
+FLASH_BASE          = 0x10000000;
+FLASH_SIZE          = 2M;
+BOOT_SIZE           = 64K;
+EEPROM_SIZE         = 4K;
+EEPROM_BASE         = FLASH_BASE + FLASH_SIZE - EEPROM_SIZE;
+APPLICATION_BASE    = FLASH_BASE + BOOT_SIZE;
+APPLICATION_SIZE    = EEPROM_BASE - APPLICATION_BASE;
 
-EEPROM_SIZE  = 4K;
-EEPROM_BASE  = FLASH_BASE + FLASH_SIZE - EEPROM_SIZE;
+/* Overwrite default variables */
+__FLASH_LENGTH__    = FLASH_SIZE;
+__PSRAM_LENGTH__    = 0;
+__RAM_LENGTH__      = 512K;
+__EEPROM_START__    = EEPROM_BASE;
+__FS_START__        = EEPROM_BASE;
+__FS_END__          = EEPROM_BASE;
 
-APP_AREA     = EEPROM_BASE - (FLASH_BASE + BOOT_SIZE);
-SLOT_SIZE    = ((APP_AREA / 2) / 4K) * 4K;
-
-PART_A_BASE  = FLASH_BASE + BOOT_SIZE;
-PART_A_SIZE  = SLOT_SIZE;
-
-PART_B_BASE  = PART_A_BASE + PART_A_SIZE;
-PART_B_SIZE  = SLOT_SIZE;
-
-IMG      = DEFINED(IMAGE) ? IMAGE : 1;
-IMG_BASE = (IMG == 0) ? BOOT_BASE   : ((IMG == 1) ? PART_A_BASE : PART_B_BASE);
-IMG_SIZE = (IMG == 0) ? BOOT_SIZE   : ((IMG == 1) ? PART_A_SIZE : PART_B_SIZE);
-
-ASSERT(PART_A_SIZE == PART_B_SIZE,                      "Partition A and B are not the same size")
-ASSERT((PART_A_BASE & 0xFFF) == 0,                      "Partition A is not 4K aligned")
-ASSERT((PART_B_BASE & 0xFFF) == 0,                      "Partition B is not 4K aligned")
-ASSERT(PART_A_BASE + PART_A_SIZE <= PART_B_BASE,        "Partition A overlaps partition B")
-ASSERT(PART_B_BASE + PART_B_SIZE <= EEPROM_BASE,        "Partition B overlaps EEPROM")
-ASSERT(PART_A_BASE >= BOOT_BASE + BOOT_SIZE,            "Partition A overlaps bootloader")
+IMG_BASE = DEFINED(BOOTLOADER) ? FLASH_BASE : APPLICATION_BASE;
+IMG_SIZE = DEFINED(BOOTLOADER) ? BOOT_SIZE  : APPLICATION_SIZE;
 
 MEMORY
 {
     FLASH(rx) : ORIGIN = IMG_BASE, LENGTH = IMG_SIZE
-    PSRAM(rwx) : ORIGIN = 0x11000000, LENGTH = 0
-    RAM(rwx) : ORIGIN = 0x20000000, LENGTH = 512k
+    PSRAM(rwx) : ORIGIN = 0x11000000, LENGTH = __PSRAM_LENGTH__
+    RAM(rwx) : ORIGIN =  0x20000000, LENGTH = __RAM_LENGTH__
     SCRATCH_X(rwx) : ORIGIN = 0x20080000, LENGTH = 4k
     SCRATCH_Y(rwx) : ORIGIN = 0x20081000, LENGTH = 4k
 }
 
-PROVIDE ( _EEPROM_start = EEPROM_BASE );
-PROVIDE ( _FS_start     = EEPROM_BASE );
-PROVIDE ( _FS_end       = EEPROM_BASE );
+PROVIDE ( _EEPROM_start = __EEPROM_START__ );
+PROVIDE ( _FS_start     = __FS_START__ );
+PROVIDE ( _FS_end       = __FS_END__ );
 
 ENTRY(_entry_point)
 
@@ -78,10 +70,10 @@ SECTIONS
 
     .partition : {
         . = __flash_binary_start + 0x2ff0;
-        LONG(EEPROM_BASE)                   /* FS start (empty FS) */
-        LONG(EEPROM_BASE)                   /* FS end              */
-        LONG(EEPROM_BASE)                   /* EEPROM start        */
-        LONG(FLASH_SIZE)                    /* total flash length  */
+        LONG(__FS_START__)
+        LONG(__FS_END__)
+        LONG(__EEPROM_START__)
+        LONG(__FLASH_LENGTH__)
     } > FLASH
 
     /* The bootrom will enter the image at the point indicated in your
