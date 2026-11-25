@@ -10,7 +10,7 @@ public:
         char name[8] = {0};
         bool recovery = true;
         uint32_t applicationSize = 0;
-        uint32_t crc = 0;
+        pico_sha256_state_t state;
     };
 
     Settings(uint32_t _id, std::string _name, uint32_t _address=0);

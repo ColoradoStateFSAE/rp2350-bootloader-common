@@ -55,8 +55,7 @@ static_assert(BOOT_SIZE == 0, "BOOT_SIZE");
 #define ICSR_PENDSTCLR (1u << 25)
 
 __attribute__((noreturn))
-static inline void jumpTo(uint32_t addr)
-{
+static inline void jumpTo(uint32_t addr) {
     const volatile uint32_t *vt = (const volatile uint32_t *)addr;
     uint32_t sp = vt[0];
     uint32_t pc = vt[1];
@@ -74,11 +73,10 @@ static inline void jumpTo(uint32_t addr)
     SCB_ICSR = ICSR_PENDSVCLR | ICSR_PENDSTCLR;
 
     SCB_VTOR = addr;
-    __asm volatile ("dsb\n\tisb" ::: "memory");
-
-    interrupts();
 
     __asm volatile (
+        "dsb                \n\t"
+        "isb                \n\t"
         "movs r2, #0        \n\t"
         "msr  msplim, r2    \n\t"
         "msr  psplim, r2    \n\t"
