@@ -44,12 +44,12 @@ uint32_t Settings::getApplicationSize() {
     return data.applicationSize;
 }
 
-void Settings::setApplicationSHA256(uint32_t sha256) {
+void Settings::setApplicationSHA256(const SHA256& sha256) {
     data.sha256 = sha256;
     save();
 }
 
-uint32_t Settings::getApplicationSHA256() {
+Settings::SHA256 Settings::getApplicationSHA256() {
     return data.sha256;
 }
 

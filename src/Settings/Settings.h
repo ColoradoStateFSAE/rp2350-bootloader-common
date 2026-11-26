@@ -2,32 +2,34 @@
 #include <Arduino.h>
 #include <EEPROM.h>
 #include <string>
+#include <array>
 
 class Settings {
 public:
+    using SHA256 = std::array<uint8_t, 32>;
+
     struct Data {
         uint32_t id = 0;
         char name[8] = {0};
         bool recovery = true;
         uint32_t applicationSize = 0;
-        pico_sha256_result_t sha256;
+        SHA256 sha256 = {};          // zero-initialized
     };
 
-    Settings(uint32_t _id, std::string _name, uint32_t _address=0);
+    Settings(uint32_t _id, std::string _name, uint32_t _address = 0);
 
     void begin();
     void reset();
     uint32_t size();
 
     uint32_t getId();
-
     std::string getName();
 
     void setApplicationSize(uint32_t size);
     uint32_t getApplicationSize();
 
-    void setApplicationSHA256(uint32_t sha256);
-    uint32_t getApplicationSHA256();
+    void setApplicationSHA256(const SHA256& sha256);
+    SHA256 getApplicationSHA256();
 
     void setRecovery(bool state);
     bool isRecovery();
