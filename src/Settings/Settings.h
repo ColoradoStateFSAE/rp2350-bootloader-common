@@ -10,7 +10,7 @@ public:
         char name[8] = {0};
         bool recovery = true;
         uint32_t applicationSize = 0;
-        pico_sha256_state_t state;
+        pico_sha256_result_t sha256;
     };
 
     Settings(uint32_t _id, std::string _name, uint32_t _address=0);
@@ -26,8 +26,8 @@ public:
     void setApplicationSize(uint32_t size);
     uint32_t getApplicationSize();
 
-    void setApplicationCrc(uint32_t crc);
-    uint32_t getApplicationCrc();
+    void setApplicationSHA256(uint32_t sha256);
+    uint32_t getApplicationSHA256();
 
     void setRecovery(bool state);
     bool isRecovery();

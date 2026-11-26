@@ -44,13 +44,13 @@ uint32_t Settings::getApplicationSize() {
     return data.applicationSize;
 }
 
-void Settings::setApplicationCrc(uint32_t crc) {
-    data.crc = crc;
+void Settings::setApplicationSHA256(uint32_t sha256) {
+    data.sha256 = sha256;
     save();
 }
 
-uint32_t Settings::getApplicationCrc() {
-    return data.crc;
+uint32_t Settings::getApplicationSHA256() {
+    return data.sha256;
 }
 
 void Settings::setRecovery(bool state) {
