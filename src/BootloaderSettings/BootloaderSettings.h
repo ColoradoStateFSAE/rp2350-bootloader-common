@@ -4,7 +4,7 @@
 #include <string>
 #include <array>
 
-class Settings {
+class BootloaderSettings {
     const static int NAME_LENGTH = 16;
     const static int SHA256_SIZE = 32;
 
@@ -18,7 +18,7 @@ public:
         std::array<uint8_t, 32> sha256 = {0};
     };
 
-    Settings(uint32_t _id, std::string _name, uint32_t _eepromAddr = 0);
+    BootloaderSettings(uint32_t _id, std::string _name, uint32_t _eepromAddr = 0);
 
     void begin();
     void reset();

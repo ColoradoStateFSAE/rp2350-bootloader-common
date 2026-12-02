@@ -5,6 +5,6 @@
     "platforms": "raspberrypi",
     "dependencies": {
         "pierremolinaro/ACAN2515": "^2.1.5",
-        "iso14229": "https://github.com/driftregion/iso14229"
+        "iso14229": "https://github.com/driftregion/iso14229/releases/download/0.11.0/iso14229.zip"
     }
 }
