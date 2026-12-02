@@ -5,6 +5,6 @@
     "platforms": "raspberrypi",
     "dependencies": {
         "pierremolinaro/ACAN2515": "^2.1.5",
-        "isotp-c": "https://github.com/SimonCahill/isotp-c.git#v1.9.3"
+        "iso14229": "https://github.com/driftregion/iso14229"
     }
 }
