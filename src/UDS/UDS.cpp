@@ -39,10 +39,14 @@ static UDSErr_t fn(UDSServer_t *srv, UDSEvent_t ev, void *arg) {
         case UDS_EVT_ReadDataByIdent: {
             UDSRDBIArgs_t *r = (UDSRDBIArgs_t *)arg;
             switch (r->dataId) {
-                case 0xF18C:
-                    return (UDSErr_t)r->copy(srv, "AAAABBBBCCCCDDDD", 16);
-                default:
+                case 0xF197: {
+                    std::string name = settings_ptr->getName();
+                    return (UDSErr_t)r->copy(srv, name.data(), name.size());
+                }
+
+                default: {
                     return UDS_NRC_RequestOutOfRange;
+                }
             }
         }
 
@@ -53,7 +57,7 @@ static UDSErr_t fn(UDSServer_t *srv, UDSEvent_t ev, void *arg) {
     return UDS_NRC_ServiceNotSupported;
 }
 
-void isotp_begin(ACAN2515 &_can, BootloaderSettings &_settings) {
+void uds_server_init(ACAN2515 &_can, BootloaderSettings &_settings) {
     can_ptr = &_can;
     settings_ptr = &_settings;
 

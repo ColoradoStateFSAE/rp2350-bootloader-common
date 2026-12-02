@@ -4,7 +4,6 @@
 #include <string>
 #include "constants.h"
 #include "flash_layout.h"
-
 #include "BootloaderSettings/BootloaderSettings.h"
 #include "UDS/UDS.h"
 

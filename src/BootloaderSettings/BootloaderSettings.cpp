@@ -10,16 +10,22 @@ void BootloaderSettings::begin() {
     EEPROM.begin(4096);
     EEPROM.get(address, data);
 
-    if (data.initialized != 0) {
-        data.initialized = 0;
-        data.id = id;
-        memcpy(data.name, name.c_str(), NAME_LENGTH);
+    if (data.magic != MAGIC || data.version != VERSION) {
+        applyDefaults();
         save();
     }
 }
 
-void BootloaderSettings::reset() {
+void BootloaderSettings::applyDefaults() {
     data = Data();
+    data.magic = MAGIC;
+    data.version = VERSION;
+    data.id = id;
+    strncpy(data.name, name.c_str(), NAME_LENGTH);
+}
+
+void BootloaderSettings::reset() {
+    applyDefaults();
     save();
 }
 
