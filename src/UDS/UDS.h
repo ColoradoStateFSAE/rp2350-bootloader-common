@@ -7,5 +7,5 @@ extern UDSServer_t srv;
 extern UDSTpISOTpC_t tp;
 extern ACAN2515 can;
 
-void isotp_begin(ACAN2515 &_can);
+void isotp_begin(ACAN2515 &_can, BootloaderSettings &blSettings);
 void isotp_recv(UDSTpISOTpC_t *tp, const CANMessage &msg);
