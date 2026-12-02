@@ -10,7 +10,7 @@ public:
     static constexpr int SHA256_SIZE = 32;
     using SHA256 = std::array<uint8_t, SHA256_SIZE>;
 
-    static constexpr uint32_t MAGIC   = 0xB007C0DE;
+    static constexpr uint32_t MAGIC   = 0xD8EF5197;
     static constexpr uint16_t VERSION = 1;
 
     struct Data {
