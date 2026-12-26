@@ -1,13 +1,11 @@
 #pragma once
 #include <Arduino.h>
+#include <SPI.h>
+#include <EEPROM.h>
 #include <ACAN2515.h>
+#include <iso14229.h>
 #include <string>
 #include "constants.h"
 #include "flash_layout.h"
 #include "BootloaderSettings/BootloaderSettings.h"
 #include "UDS/UDS.h"
-
-static inline CANMessage getAnnounceMsg(std::string name) {
-    CANMessage msg;
-    return msg;
-}

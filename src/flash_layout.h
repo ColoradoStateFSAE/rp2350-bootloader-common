@@ -1,47 +1,18 @@
 #pragma once
-#include <cstdint>
+#include <Arduino.h>
+#include <hardware/resets.h>
 
-#ifndef FLASH_SIZE
-  #error "FLASH_SIZE in bytes must be defined in platformio.ini"
-#endif
+constexpr uint32_t KB                = 1024;
+constexpr uint32_t MB                = KB * KB;
 
-constexpr uint32_t KB = 1024;
-
-constexpr uint32_t FLASH_BASE       = 0x10000000;
-
-constexpr uint32_t BOOT_BASE        = FLASH_BASE;
-constexpr uint32_t BOOT_SIZE        = 64 * KB;
-
-constexpr uint32_t EEPROM_SIZE      = 4 * KB;
-constexpr uint32_t EEPROM_BASE      = FLASH_BASE + FLASH_SIZE - EEPROM_SIZE;
-
-constexpr uint32_t APP_AREA         = EEPROM_BASE - (FLASH_BASE + BOOT_SIZE);
-constexpr uint32_t PART_SIZE        = ((APP_AREA / 2) / (4 * KB)) * (4 * KB);
-
-constexpr uint32_t PART_A_BASE      = FLASH_BASE + BOOT_SIZE;
-constexpr uint32_t PART_A_SIZE      = PART_SIZE;
-
-constexpr uint32_t PART_B_BASE      = PART_A_BASE + PART_A_SIZE;
-constexpr uint32_t PART_B_SIZE      = PART_SIZE;
-
-// ld/linker_script.ld puts a 16-byte partition table at image + 0x2ff0, so an
-// image's vector table (.text start) is always at image + 0x3000.
+constexpr uint32_t FLASH_BASE        = 0x10000000;
+constexpr uint32_t FLASH_SIZE        = 2 * MB;
+constexpr uint32_t BOOT_SIZE         = 128 * KB;
+constexpr uint32_t EEPROM_SIZE       = 4 * KB;
+constexpr uint32_t EEPROM_BASE       = FLASH_BASE + FLASH_SIZE - EEPROM_SIZE;
+constexpr uint32_t APPLICATION_BASE  = FLASH_BASE + BOOT_SIZE;
+constexpr uint32_t APPLICATION_SIZE  = EEPROM_BASE - APPLICATION_BASE;
 constexpr uint32_t APP_VECTOR_OFFSET = 0x3000;
-
-static_assert(PART_A_SIZE == PART_B_SIZE,                           "Partition A and B are not the same size");
-static_assert((PART_A_BASE & 0xFFF) == 0,                           "Partition A is not 4K aligned");
-static_assert((PART_B_BASE & 0xFFF) == 0,                           "Partition B is not 4K aligned");
-static_assert(PART_A_BASE + PART_A_SIZE <= PART_B_BASE,             "Partition A overlaps partition B");
-static_assert(PART_B_BASE + PART_B_SIZE <= EEPROM_BASE,             "Partition B overlaps EEPROM");
-static_assert(PART_A_BASE >= BOOT_BASE + BOOT_SIZE,                 "Partition A overlaps bootloader");
-
-#ifdef PRINT_PART_SIZE
-static_assert(PART_SIZE == 0, "PART_SIZE");
-#endif
-
-#ifdef PRINT_BOOT_SIZE
-static_assert(BOOT_SIZE == 0, "BOOT_SIZE");
-#endif
 
 #define SYST_CSR   (*(volatile uint32_t *) 0xE000E010u)
 #define SYST_RVR   (*(volatile uint32_t *) 0xE000E014u)
@@ -60,7 +31,12 @@ static inline void jumpTo(uint32_t addr) {
     uint32_t sp = vt[0];
     uint32_t pc = vt[1];
 
+    Serial.flush();
+    Serial.end();
+
     noInterrupts();
+
+    reset_unreset_block_num_wait_blocking(RESET_USBCTRL);
 
     SYST_CSR = 0;
     SYST_RVR = 0;

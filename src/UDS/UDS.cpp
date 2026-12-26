@@ -1,18 +1,49 @@
 #include "UDS.h"
 
-UDSServer_t srv;
-UDSTpISOTpC_t tp;
+static constexpr uint16_t DID_SYSTEM_NAME = 0xF197;
+
+static UDSServer_t srv;
+static UDSTpISOTpC_t tp;
 
 static ACAN2515 *can_ptr = nullptr;
 static BootloaderSettings *settings_ptr = nullptr;
 
-static UDSErr_t fn(UDSServer_t *srv, UDSEvent_t ev, void *arg) {
-    Serial.print("Got event ");
-    Serial.print(ev);
-    Serial.print(", (");
-    Serial.print(UDSEventToStr(ev));
-    Serial.println(")");
+bool uds_tx_enabled = true;
 
+__attribute__((weak))
+UDSErr_t uds_user_event(UDSServer_t *srv, UDSEvent_t ev, void *arg) {
+    (void)srv; (void)ev; (void)arg;
+    return UDS_NRC_ServiceNotSupported;
+}
+
+static UDSErr_t comm_ctrl(const UDSServer_t *srv, const UDSCommCtrlArgs_t *a) {
+    // The default session has no timeout that would turn TX back on
+    if (srv->sessionType == UDS_LEV_DS_DS) {
+        return UDS_NRC_ServiceNotSupportedInActiveSession;
+    }
+    if (!(a->commType & UDS_CTP_NCM)) {
+        return UDS_NRC_RequestOutOfRange;
+    }
+
+    switch (a->ctrlType) {
+        case UDS_LEV_CTRLTP_ERXTX: {
+            uds_tx_enabled = true;
+            return UDS_OK;
+        }
+
+        case UDS_LEV_CTRLTP_ERXDTX:
+        case UDS_LEV_CTRLTP_DRXTX: {
+            uds_tx_enabled = false;
+            return UDS_OK;
+        }
+
+        default: {
+            return UDS_NRC_SubFunctionNotSupported;
+        }
+    }
+}
+
+static UDSErr_t fn(UDSServer_t *srv, UDSEvent_t ev, void *arg) {
     switch (ev) {
         case UDS_EVT_Err: {
             UDSErr_t *p_err = (UDSErr_t *)arg;
@@ -21,12 +52,23 @@ static UDSErr_t fn(UDSServer_t *srv, UDSEvent_t ev, void *arg) {
             break;
         }
 
+        case UDS_EVT_SessionTimeout: {
+            uds_tx_enabled = true;
+            return uds_user_event(srv, ev, arg);
+        }
+
         case UDS_EVT_DiagSessCtrl: {
+            if (((UDSDiagSessCtrlArgs_t *)arg)->type == UDS_LEV_DS_DS) {
+                uds_tx_enabled = true;
+            }
             return UDS_OK;
         }
 
+        case UDS_EVT_CommCtrl: {
+            return comm_ctrl(srv, (UDSCommCtrlArgs_t *)arg);
+        }
+
         case UDS_EVT_EcuReset: {
-            Serial.println("EcuReset");
             return UDS_OK;
         }
 
@@ -35,11 +77,11 @@ static UDSErr_t fn(UDSServer_t *srv, UDSEvent_t ev, void *arg) {
             rp2040.reboot();
             return UDS_OK;
         }
-        
+
         case UDS_EVT_ReadDataByIdent: {
             UDSRDBIArgs_t *r = (UDSRDBIArgs_t *)arg;
             switch (r->dataId) {
-                case 0xF197: {
+                case DID_SYSTEM_NAME: {
                     std::string name = settings_ptr->getName();
                     return (UDSErr_t)r->copy(srv, name.data(), name.size());
                 }
@@ -50,16 +92,23 @@ static UDSErr_t fn(UDSServer_t *srv, UDSEvent_t ev, void *arg) {
             }
         }
 
-        default:
-            Serial.printf("Unhandled event %s (%d)\n", UDSEventToStr(ev), ev);
-            return UDS_NRC_ServiceNotSupported;
+        default: {
+            UDSErr_t err = uds_user_event(srv, ev, arg);
+            if (err == UDS_NRC_ServiceNotSupported) {
+                Serial.printf("Unhandled event %s (%d)\n", UDSEventToStr(ev), ev);
+            }
+            return err;
         }
+    }
     return UDS_NRC_ServiceNotSupported;
 }
 
 void uds_server_init(ACAN2515 &_can, BootloaderSettings &_settings) {
     can_ptr = &_can;
     settings_ptr = &_settings;
+
+    const uint32_t req_id  = BootloaderSettings::UDS_BASE_ID + settings_ptr->getId();
+    const uint32_t resp_id = req_id ^ BootloaderSettings::UDS_MAX_DEVICES;
 
     UDSErr_t err = UDSServerInit(&srv);
     if (UDS_OK != err) {
@@ -68,7 +117,7 @@ void uds_server_init(ACAN2515 &_can, BootloaderSettings &_settings) {
         while (1);
     }
 
-    err = UDSServerTpISOTpCInit(&tp, 0x7E0, 0x7E8, 0x7DF);
+    err = UDSServerTpISOTpCInit(&tp, req_id, resp_id, BootloaderSettings::UDS_FUNC_ID);
     if (UDS_OK != err) {
         Serial.print("UDSServerTpISOTpCInit failed with err: ");
         Serial.println(UDSErrToStr(err));
@@ -77,6 +126,10 @@ void uds_server_init(ACAN2515 &_can, BootloaderSettings &_settings) {
 
     srv.tp = &tp.hdl;
     srv.fn = fn;
+}
+
+void uds_server_poll() {
+    UDSServerPoll(&srv);
 }
 
 extern "C" __attribute__((used))
@@ -97,6 +150,7 @@ int isotp_user_send_can(uint32_t arb_id, const uint8_t *data, const uint8_t size
     frame.len = size;
     memcpy(frame.data, data, size);
 
+    // Try to send for 10 ms
     const uint32_t start = millis();
     while(!can_ptr->tryToSend(frame)) {
         if (millis() - start > 10) {
@@ -106,7 +160,7 @@ int isotp_user_send_can(uint32_t arb_id, const uint8_t *data, const uint8_t size
     return ISOTP_RET_OK;
 }
 
-extern void isotp_recv(UDSTpISOTpC_t *tp, const CANMessage& msg) {
+void isotp_recv(const CANMessage &msg) {
     const uint32_t id   = msg.id;
     const uint8_t  len  = msg.len;
     const uint8_t *data = msg.data;
@@ -115,13 +169,13 @@ extern void isotp_recv(UDSTpISOTpC_t *tp, const CANMessage& msg) {
         return;
     }
 
-    if (id == tp->phys_sa) {
-        isotp_on_can_message(&tp->phys_link, data, len);
+    if (id == tp.phys_sa) {
+        isotp_on_can_message(&tp.phys_link, data, len);
 
-    } else if (id == tp->func_sa) {
-        if (tp->phys_link.receive_status != ISOTP_RECEIVE_STATUS_IDLE) {
+    } else if (id == tp.func_sa) {
+        if (tp.phys_link.receive_status != ISOTP_RECEIVE_STATUS_IDLE) {
             return;
         }
-        isotp_on_can_message(&tp->func_link, data, len);
+        isotp_on_can_message(&tp.func_link, data, len);
     }
 }

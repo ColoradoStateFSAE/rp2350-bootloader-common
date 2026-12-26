@@ -1,12 +1,11 @@
 #pragma once
+#include <cstdint>
 
-#define CAN_SCK_PIN  10
-#define CAN_MOSI_PIN 11
-#define CAN_MISO_PIN 12
-#define CAN_CS       9
-#define CAN_INT      8
+const int CAN_SCK_PIN               = 10;
+const int CAN_MOSI_PIN              = 11;
+const int CAN_MISO_PIN              = 12;
+const int CAN_CS                    = 9;
+const int CAN_INT                   = 8;
 
-#define QUARTZ_FREQUENCY 16UL * 1000UL * 1000UL
-#define CAN_BITRATE      1000000
-
-#define WATCHDOG_TIMER_MS 3000
+const uint32_t QUARTZ_FREQUENCY     = 16UL * 1000UL * 1000UL;
+const uint32_t CAN_BITRATE          = 1000000;
