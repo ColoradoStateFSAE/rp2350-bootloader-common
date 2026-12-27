@@ -74,6 +74,8 @@ CHECK_INTEGRITY = 0x0202
 STATUS_CORRECT = bytes([read_constant("STATUS_CORRECT")])
 BOOT_TIME = 0.5
 BOOT_TIMEOUT = 5.0
+BOOT_HOLD_TIME = 1.0
+BOOT_HOLD_PERIOD = 0.05
 
 TESTER_PRESENT_REQUEST  = b"\x02\x3E\x00"
 TESTER_PRESENT_RESPONSE = b"\x02\x7E\x00"
@@ -127,8 +129,8 @@ def resp_id_from_req(req_id: int) -> int:
     return req_id ^ MAX_DEVICES
 
 
-def tester_present_msg(data=TESTER_PRESENT_REQUEST):
-    return can.Message(arbitration_id=FUNC_ID, data=data, is_extended_id=True)
+def tester_present_msg(data=TESTER_PRESENT_REQUEST, arbitration_id=FUNC_ID):
+    return can.Message(arbitration_id=arbitration_id, data=data, is_extended_id=True)
 
 
 def build_client(node_id, functional=False):
@@ -214,6 +216,13 @@ def print_nodes():
         print(f"{node_id:#06x}  {find_name_by_id(node_id) if count == 1 else 'ID conflict'}")
 
 
+def check_answers(node_id, count):
+    if count == 0:
+        raise RuntimeError(f"node {node_id:#06x} did not respond to discovery")
+    if count > 1:
+        raise RuntimeError(f"ID conflict: {count} nodes answered on {node_id:#06x}")
+
+
 def pre_programming(node_id):
     with build_client(node_id, functional=True) as func:
         with func.suppress_positive_response:
@@ -231,6 +240,12 @@ def wait_for_bootloader(client):
         except TimeoutException:
             pass
     raise RuntimeError("bootloader did not start")
+
+
+def enter_bootloader(client):
+    client.change_session(DSC.Session.extendedDiagnosticSession)
+    client.change_session(DSC.Session.programmingSession)
+    wait_for_bootloader(client)
 
 
 def erase_memory(client, location):
@@ -265,10 +280,7 @@ def programming(node_id, image):
     location = MemoryLocation(APPLICATION_BASE, len(image), address_format=32, memorysize_format=32)
 
     with build_client(node_id) as client:
-        client.change_session(DSC.Session.extendedDiagnosticSession)
-        client.change_session(DSC.Session.programmingSession)
-        wait_for_bootloader(client)
-
+        enter_bootloader(client)
         erase_memory(client, location)
         request_download(client, location, image)
         check_integrity(client, image)
@@ -288,11 +300,7 @@ def post_programming(node_id):
 
 def run(node_id, image):
     """Program the only node on node_id."""
-    count = discover().get(node_id, 0)
-    if count == 0:
-        raise RuntimeError(f"node {node_id:#06x} did not respond to discovery")
-    if count > 1:
-        raise RuntimeError(f"ID conflict: {count} nodes answered on {node_id:#06x}")
+    check_answers(node_id, discover().get(node_id, 0))
     print(f"Programming node {node_id:#06x} ({find_name_by_id(node_id)})")
 
     task = bus.send_periodic(tester_present_msg(TESTER_PRESENT_NO_RESPONSE), TESTER_PRESENT_PERIOD)
@@ -309,6 +317,59 @@ def run(node_id, image):
         post_programming(node_id)
 
 
+def check_in_bootloader(client):
+    client.change_session(DSC.Session.extendedDiagnosticSession)
+    try:
+        client.communication_control(CC.ControlType.enableRxAndTx, NORMAL_MSGS)
+    except NegativeResponseException as e:  # only the bootloader supports it
+        raise RuntimeError("the application started again") from e
+    client.change_session(DSC.Session.defaultSession)
+
+
+def enter_recovery(node_id):
+    with build_client(node_id) as client:
+        # The programming session ends without a tester, and the application starts again.
+        # A node held during its boot window stays in its bootloader.
+        enter_bootloader(client)
+        client.ecu_reset(ECUReset.ResetType.hardReset)
+
+        task = bus.send_periodic(tester_present_msg(TESTER_PRESENT_NO_RESPONSE, node_id), BOOT_HOLD_PERIOD)
+        time.sleep(BOOT_HOLD_TIME)
+        task.stop()
+
+        check_in_bootloader(client)
+
+
+def recovery(targets):
+    """Put the given nodes, or all of them, into recovery mode until their next reset."""
+    node_ids = [find_id_by_name(target) if isinstance(target, str) else target for target in targets]
+    answers = discover()
+    if not targets and not answers:
+        raise RuntimeError("no devices found")
+
+    failed = []
+    for node_id in node_ids or answers:
+        try:
+            check_answers(node_id, answers.get(node_id, 0))
+            enter_recovery(node_id)
+            print(f"{node_id:#06x}  {find_name_by_id(node_id)} is in recovery mode")
+        except (NegativeResponseException, TimeoutException, RuntimeError) as e:
+            print(f"{node_id:#06x}  {e}", file=sys.stderr)
+            failed.append(node_id)
+
+    if failed:
+        raise RuntimeError(f"not in recovery mode: {format_ids(failed)}")
+
+
+def recovery_target(text):
+    key, _, value = text.partition("=")
+    if key.upper() == "ID":
+        return int(value, 16)
+    if key.upper() == "NAME" and value:
+        return value
+    raise argparse.ArgumentTypeError(f"expected ID=4001 or NAME=NODE_0, not {text!r}")
+
+
 def main():
     global bus, notifier
 
@@ -318,6 +379,7 @@ def main():
     group.add_argument("-l", action="store_true", help="List nodes")
     group.add_argument("-i", metavar="ID", type=lambda x: int(x, 0), help="Node ID")
     group.add_argument("-n", metavar="NAME", help="Node name, e.g. NODE_0")
+    group.add_argument("-r", metavar="ID=4001 or NAME=NODE_0", nargs="*", type=recovery_target, help="Recovery mode: hold nodes in their bootloader (default: all nodes)")
     parser.add_argument("-f", metavar="FILENAME", help="RP2350 firmware image (.bin)")
     parser.add_argument("-b", metavar="BITRATE", type=int, default=1_000_000, help="CAN bitrate in bit/s (default: %(default)s)")
     args = parser.parse_args()
@@ -333,6 +395,8 @@ def main():
 
         if args.l:
             print_nodes()
+        elif args.r is not None:
+            recovery(args.r)
         else:
             run(args.i if args.i is not None else find_id_by_name(args.n), image)
         return 0
