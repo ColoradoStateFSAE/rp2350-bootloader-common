@@ -41,6 +41,3 @@ const uint32_t APPLICATION_SIZE  = EEPROM_BASE - APPLICATION_BASE;
 const uint32_t APP_VECTOR_OFFSET = 0x3000;
 
 const uint32_t FLASH_TIMEOUT_MS = 1000;
-
-// Time to wait before booting to application
-static constexpr uint32_t BOOT_WINDOW_MS = 250;
