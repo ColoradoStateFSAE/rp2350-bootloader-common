@@ -26,14 +26,19 @@ public:
         uint32_t applicationSize = 0;
         SHA256 sha256 = {0};
         bool recovery = true;
+
+        uint32_t bitrate = 0;
     };
 
+    // Application: false if there are no settings
     bool begin();
-    void reset();
+    // Bootloader: overwrites these three, keeps the rest
+    void begin(uint32_t id, const char *name, uint32_t bitrate);
     uint32_t size();
 
     uint32_t getId();
     std::string getName();
+    uint32_t getBitrate();
 
     void setApplicationSize(uint32_t size);
     uint32_t getApplicationSize();
@@ -48,7 +53,6 @@ public:
     bool isRecovery();
 
 private:
-    static bool applyIdentity(Data &d);
     void save();
 
     Data data;

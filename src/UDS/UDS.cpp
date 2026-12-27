@@ -1,4 +1,5 @@
 #include "UDS.h"
+#include "CAN/CAN.h"
 
 static constexpr uint16_t DID_SYSTEM_NAME = 0xF197;
 static constexpr uint8_t SID_TESTER_PRESENT = 0x3E;
@@ -170,6 +171,8 @@ void uds_server_init(ACAN2515 &_can, BootloaderSettings &_settings) {
     srv.tp = &tp.hdl;
     srv.fn = fn;
 
+    CAN.begin(CAN_PRINT_BASE_ID + settings_ptr->getId());
+
     // The application handed over: the tester is already in programmingSession
     if (bootloader_mode && settings_ptr->isRecovery()) {
         srv.sessionType = UDS_LEV_DS_PRGS;
@@ -203,26 +206,29 @@ uint32_t isotp_user_get_us(void) { return micros(); }
 extern "C" __attribute__((used))
 void isotp_user_debug(const char *fmt, ...) { (void)fmt; }
 
-extern "C" __attribute__((used))
-int isotp_user_send_can(uint32_t arb_id, const uint8_t *data, const uint8_t size, void *ud) {
+bool can_send(uint32_t id, const uint8_t *data, uint8_t size, uint32_t timeout_ms) {
     if (size > 8) {
-        return ISOTP_RET_ERROR;
+        return false;
     }
 
     CANMessage frame;
-    frame.id  = arb_id;
-    frame.ext = (arb_id > 0x7FF);
+    frame.id  = id;
+    frame.ext = (id > 0x7FF);
     frame.len = size;
     memcpy(frame.data, data, size);
 
-    // Try to send for 10 ms
     const uint32_t start = millis();
     while(!can_ptr->tryToSend(frame)) {
-        if (millis() - start > 10) {
-            return ISOTP_RET_ERROR;
+        if (millis() - start >= timeout_ms) {
+            return false;
         }
     }
-    return ISOTP_RET_OK;
+    return true;
+}
+
+extern "C" __attribute__((used))
+int isotp_user_send_can(uint32_t arb_id, const uint8_t *data, const uint8_t size, void *ud) {
+    return can_send(arb_id, data, size, CAN_TX_TIMEOUT_MS) ? ISOTP_RET_OK : ISOTP_RET_ERROR;
 }
 
 // Sent to this node or to everyone

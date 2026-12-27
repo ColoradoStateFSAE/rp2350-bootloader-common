@@ -8,6 +8,7 @@
 #include "constants.h"
 #include "BootloaderSettings/BootloaderSettings.h"
 #include "UDS/UDS.h"
+#include "CAN/CAN.h"
 
 #define SYST_CSR   (*(volatile uint32_t *) 0xE000E010u)
 #define SYST_RVR   (*(volatile uint32_t *) 0xE000E014u)

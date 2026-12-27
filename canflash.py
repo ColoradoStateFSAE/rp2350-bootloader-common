@@ -68,6 +68,7 @@ BASE_ID = read_constant("UDS_BASE_ID")
 MAX_DEVICES = read_constant("UDS_MAX_DEVICES")
 
 FUNC_ID = read_constant("UDS_FUNC_ID")
+PRINT_BASE_ID = read_constant("CAN_PRINT_BASE_ID")
 
 APPLICATION_BASE = read_constant("APPLICATION_BASE")
 CHECK_INTEGRITY = 0x0202
@@ -373,13 +374,35 @@ def recovery(targets):
         raise RuntimeError(f"not in recovery mode: {format_ids(failed)}")
 
 
+def monitor():
+    """Show the nodes' CAN.print() text line by line until Ctrl+C."""
+    reader = can.BufferedReader()
+    notifier.add_listener(reader)
+
+    node_ids = {PRINT_BASE_ID + number: BASE_ID + number for number in range(MAX_DEVICES)}
+    unfinished = dict.fromkeys(node_ids.values(), b"")
+
+    try:
+        while True:
+            msg = reader.get_message(timeout=DISCOVERY_WINDOW)
+            node_id = node_ids.get(msg.arbitration_id) if msg else None
+            if node_id is None:
+                continue
+
+            *lines, unfinished[node_id] = (unfinished[node_id] + msg.data).split(b"\n")
+            for line in lines:
+                print(f"{node_id:#06x}  {line.decode(errors='replace').rstrip()}", flush=True)
+    except KeyboardInterrupt:
+        pass
+
+
 def recovery_target(text):
     key, _, value = text.partition("=")
     if key.upper() == "ID":
-        return int(value, 16)
+        return int(value, 0)
     if key.upper() == "NAME" and value:
         return value
-    raise argparse.ArgumentTypeError(f"expected ID=4001 or NAME=NODE_0, not {text!r}")
+    raise argparse.ArgumentTypeError(f"expected ID=0x4001 or NAME=NODE_0, not {text!r}")
 
 
 def main():
@@ -389,9 +412,10 @@ def main():
     parser.add_argument("-v", action="store_true", help="Verbose")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("-l", action="store_true", help="List nodes")
+    group.add_argument("-m", action="store_true", help="Monitor: show CAN.print() text until Ctrl+C")
     group.add_argument("-i", metavar="ID", type=lambda x: int(x, 0), help="Node ID")
     group.add_argument("-n", metavar="NAME", help="Node name, e.g. NODE_0")
-    group.add_argument("-r", metavar="ID=4001 or NAME=NODE_0", nargs="*", type=recovery_target, help="Recovery mode: hold nodes in their bootloader (default: all nodes)")
+    group.add_argument("-r", metavar="ID=0x4001 or NAME=NODE_0", nargs="*", type=recovery_target, help="Recovery mode: hold nodes in their bootloader (default: all nodes)")
     parser.add_argument("-f", metavar="FILENAME", help="RP2350 firmware image (.bin)")
     parser.add_argument("-b", metavar="BITRATE", type=int, default=1_000_000, help="CAN bitrate in bit/s (default: %(default)s)")
     args = parser.parse_args()
@@ -407,6 +431,8 @@ def main():
 
         if args.l:
             print_nodes()
+        elif args.m:
+            monitor()
         elif args.r is not None:
             recovery(args.r)
         else:

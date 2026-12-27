@@ -1,10 +1,6 @@
 #include "BootloaderSettings.h"
 #include <pico/sha256.h>
 
-#if defined(ID) != defined(NAME)
-#error "ID and NAME must both be defined in platformio.ini, or neither"
-#endif
-
 using namespace std;
 
 bool BootloaderSettings::begin() {
@@ -13,34 +9,20 @@ bool BootloaderSettings::begin() {
 
     if (data.magic != MAGIC || data.version != VERSION) {
         data = Data();
+        return false;
     }
-
-    applyIdentity(data);
-    save();
-    return data.magic == MAGIC;
-}
-
-bool BootloaderSettings::applyIdentity(Data &d) {
-    #if defined(ID) && defined(NAME)
-    static_assert(ID >= 0 && ID < UDS_MAX_DEVICES, "ID in platformio.ini must be 0-15");
-    static_assert(sizeof(NAME) - 1 < NAME_LENGTH, "NAME in platformio.ini must be at most 31 characters");
-
-    d.magic = MAGIC;
-    d.version = VERSION;
-    d.id = ID;
-    strncpy(d.name, NAME, NAME_LENGTH); // also clears the rest of a longer old name
     return true;
-    #else
-    return false;
-    #endif
 }
 
-void BootloaderSettings::reset() {
-    Data defaults;
-    if (applyIdentity(defaults)) {
-        data = defaults;
-        save();
-    }
+void BootloaderSettings::begin(uint32_t id, const char *name, uint32_t bitrate) {
+    begin();
+
+    data.magic = MAGIC;
+    data.version = VERSION;
+    data.id = id;
+    strncpy(data.name, name, NAME_LENGTH); // also clears the rest of a longer old name
+    data.bitrate = bitrate;
+    save();
 }
 
 uint32_t BootloaderSettings::size() {
@@ -53,6 +35,10 @@ uint32_t BootloaderSettings::getId() {
 
 std::string BootloaderSettings::getName() {
     return data.name;
+}
+
+uint32_t BootloaderSettings::getBitrate() {
+    return data.bitrate;
 }
 
 void BootloaderSettings::setApplicationSize(uint32_t size) {
