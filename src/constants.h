@@ -20,11 +20,12 @@ const uint16_t UDS_P2_MS            = 1000; // longest time until an answer
 const uint32_t UDS_P2_STAR_MS       = 5000; // the same after a ResponsePending (0x78)
 
 // maxNumberOfBlockLength: whole TransferData (0x36) request = SID + blockSequenceCounter + data
-static constexpr uint16_t MAX_BLOCK_LENGTH = 2 + 2048;
+const uint16_t MAX_BLOCK_LENGTH = 2 + 2048;
+const uint32_t CHUNK_SIZE = 16 * KB;
 
 // RoutineControl routineStatusRecord of ROUTINE_CHECK_INTEGRITY
-static constexpr uint8_t STATUS_CORRECT = 0x01;
-static constexpr uint8_t STATUS_SHA256_MISMATCH = 0x02;
+const uint8_t STATUS_CORRECT = 0x01;
+const uint8_t STATUS_SHA256_MISMATCH = 0x02;
 
 // Flash layout
 const uint32_t KB                = 1024;
