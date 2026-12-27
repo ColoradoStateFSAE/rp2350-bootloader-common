@@ -225,6 +225,11 @@ int isotp_user_send_can(uint32_t arb_id, const uint8_t *data, const uint8_t size
     return ISOTP_RET_OK;
 }
 
+// Sent to this node or to everyone
+bool is_uds_frame(const CANMessage &msg) {
+    return msg.id == tp.phys_sa || msg.id == tp.func_sa;
+}
+
 // A tester is here: TesterPresent sent to everyone, or anything sent to this node
 bool uds_is_tester_frame(const CANMessage &msg) {
     if (msg.id == tp.phys_sa) {
