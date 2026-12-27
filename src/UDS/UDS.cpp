@@ -1,6 +1,7 @@
 #include "UDS.h"
 
 static constexpr uint16_t DID_SYSTEM_NAME = 0xF197;
+static constexpr uint8_t SID_TESTER_PRESENT = 0x3E;
 
 static UDSServer_t srv;
 static UDSTpISOTpC_t tp;
@@ -222,6 +223,16 @@ int isotp_user_send_can(uint32_t arb_id, const uint8_t *data, const uint8_t size
         }
     }
     return ISOTP_RET_OK;
+}
+
+// A tester is here: TesterPresent sent to everyone, or anything sent to this node
+bool uds_is_tester_frame(const CANMessage &msg) {
+    if (msg.id == tp.phys_sa) {
+        return true;
+    }
+
+    const bool single_frame = msg.len >= 2 && (msg.data[0] >> 4) == 0;
+    return msg.id == tp.func_sa && single_frame && msg.data[1] == SID_TESTER_PRESENT;
 }
 
 void isotp_recv(const CANMessage &msg) {
