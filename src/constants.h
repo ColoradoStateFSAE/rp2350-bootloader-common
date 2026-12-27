@@ -18,9 +18,9 @@ const uint32_t UDS_FUNC_ID          = 0x7DF;
 const uint32_t UDS_BASE_ID          = 0x4000;
 const uint32_t UDS_MAX_DEVICES      = 16;
 
-// Reported to the tester when a session starts
-const uint16_t UDS_P2_MS            = 1000; // longest time until an answer
-const uint32_t UDS_P2_STAR_MS       = 5000; // the same after a ResponsePending (0x78)
+// UDS timing
+const uint16_t UDS_P2_MS            = 1000;
+const uint32_t UDS_P2_STAR_MS       = 5000;
 
 // maxNumberOfBlockLength: whole TransferData (0x36) request = SID + blockSequenceCounter + data
 const uint16_t MAX_BLOCK_LENGTH = 2 + 2048;

@@ -82,6 +82,7 @@ TESTER_PRESENT_RESPONSE = b"\x02\x7E\x00"
 TESTER_PRESENT_NO_RESPONSE = b"\x02\x3E\x80"
 TESTER_PRESENT_PERIOD = 2.0
 DISCOVERY_WINDOW = 0.5
+PROGRESS_STEP = 5
 
 NORMAL_MSGS = CommunicationType(subnet=CommunicationType.Subnet.node, normal_msg=True)
 
@@ -257,14 +258,25 @@ def erase_memory(client, location):
     )
 
 
+def print_progress(percent):
+    bar = "#" * (percent // PROGRESS_STEP)
+    print(f"\rUploading [{bar:<{100 // PROGRESS_STEP}}] {percent:3}%", end="", flush=True)
+
+
 def request_download(client, location, image):
     response = client.request_download(location)
     block_size = response.service_data.max_length - 2  # service ID and sequence counter
 
+    shown = 0
+    print_progress(shown)
     for number, offset in enumerate(range(0, len(image), block_size), start=1):
         block = image[offset:offset + block_size]
         client.transfer_data(number & 0xFF, block)
-        print(f"\rDownloading {(offset + len(block)) * 100 // len(image)}%", end="", flush=True)
+
+        percent = (offset + len(block)) * 100 // len(image)
+        if percent >= shown + PROGRESS_STEP:
+            shown = percent // PROGRESS_STEP * PROGRESS_STEP
+            print_progress(shown)
     print()
 
     client.request_transfer_exit()
