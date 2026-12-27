@@ -8,16 +8,11 @@ static UDSTpISOTpC_t tp;
 static ACAN2515 *can_ptr = nullptr;
 static BootloaderSettings *settings_ptr = nullptr;
 
+bool bootloader_mode = false;
 bool uds_tx_enabled = true;
 bool uds_programming_preconditions_met = true;
 
 static uint8_t session_type = UDS_LEV_DS_DS;
-
-extern "C" char __flash_binary_start;
-
-static bool in_application() {
-    return (uint32_t)&__flash_binary_start == APPLICATION_BASE;
-}
 
 __attribute__((weak))
 UDSErr_t uds_user_event(UDSServer_t *srv, UDSEvent_t ev, void *arg) {
@@ -58,7 +53,7 @@ static UDSErr_t session_ctrl(const UDSServer_t *srv, UDSDiagSessCtrlArgs_t *a) {
         if (srv->sessionType != UDS_LEV_DS_EXTDS && srv->sessionType != UDS_LEV_DS_PRGS) {
             return UDS_NRC_SubFunctionNotSupportedInActiveSession;
         }
-        if (in_application() && !uds_programming_preconditions_met) {
+        if (!bootloader_mode && !uds_programming_preconditions_met) {
             return UDS_NRC_ConditionsNotCorrect;
         }
     }
@@ -90,7 +85,7 @@ static bool allowed_in_application(UDSEvent_t ev) {
 }
 
 static UDSErr_t fn(UDSServer_t *srv, UDSEvent_t ev, void *arg) {
-    if (in_application() && !allowed_in_application(ev)) {
+    if (!bootloader_mode && !allowed_in_application(ev)) {
         return UDS_NRC_ServiceNotSupported;
     }
 
@@ -175,7 +170,7 @@ void uds_server_init(ACAN2515 &_can, BootloaderSettings &_settings) {
     srv.fn = fn;
 
     // The application handed over: the tester is already in programmingSession
-    if (!in_application() && settings_ptr->isRecovery()) {
+    if (bootloader_mode && settings_ptr->isRecovery()) {
         srv.sessionType = UDS_LEV_DS_PRGS;
     }
 }
@@ -190,7 +185,7 @@ void uds_server_poll() {
     session_type = srv.sessionType;
 
     // Programming happens in the bootloader, see uds_server_init()
-    if (session_type == UDS_LEV_DS_PRGS && in_application()) {
+    if (session_type == UDS_LEV_DS_PRGS && !bootloader_mode) {
         settings_ptr->setRecovery(true);
         Serial.flush();
         rp2040.reboot();
