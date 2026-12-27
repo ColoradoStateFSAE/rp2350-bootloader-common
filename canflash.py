@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import importlib.metadata
 import subprocess
 import sys
@@ -13,6 +14,7 @@ REQUIRED = [
     "libusb-package",
     "pyusb",
     "gs-usb",
+    "cxxheaderparser",
 ]
 
 def is_installed(pkg):
@@ -31,7 +33,8 @@ import can
 import isotp
 import libusb_package
 import udsoncan
-from udsoncan import CommunicationType, DataIdentifier, Response
+from cxxheaderparser.simple import parse_file
+from udsoncan import CommunicationType, DataIdentifier, MemoryLocation, Routine
 from udsoncan.client import Client
 from udsoncan.configs import default_client_config
 from udsoncan.connections import PythonIsoTpConnection
@@ -39,26 +42,42 @@ from udsoncan.exceptions import NegativeResponseException, TimeoutException
 from udsoncan.services import (
     CommunicationControl as CC,
     DiagnosticSessionControl as DSC,
-    TesterPresent,
+    ECUReset,
 )
 
-BASE_ID = 0x4000
-MAX_DEVICES = 16
-
-FUNC_ID = 0x7DF
+CONSTANTS_H = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src", "constants.h")
+constants = {v.name.format(): v.value for v in parse_file(CONSTANTS_H).namespace.variables}
 
 
-def single_frame(message):
-    payload = message.get_payload()
-    return bytes([len(payload)]) + payload
+def read_constant(name):
+    if name not in constants:
+        sys.exit(f"ERROR: {name} not found in {CONSTANTS_H}")
+
+    expression = []
+    for token in constants[name].tokens:
+        if token.value in constants:
+            expression.append(str(read_constant(token.value)))
+        elif token.value == "/":
+            expression.append("//")
+        else:
+            expression.append(token.value.rstrip("uUlL"))
+    return eval(" ".join(expression))
 
 
-_request = TesterPresent.make_request()
-TESTER_PRESENT_REQUEST  = single_frame(_request)
-TESTER_PRESENT_RESPONSE = single_frame(
-    Response(TesterPresent, Response.Code.PositiveResponse,
-    data=bytes([_request.subfunction]))
-)
+BASE_ID = read_constant("UDS_BASE_ID")
+MAX_DEVICES = read_constant("UDS_MAX_DEVICES")
+
+FUNC_ID = read_constant("UDS_FUNC_ID")
+
+APPLICATION_BASE = read_constant("APPLICATION_BASE")
+CHECK_INTEGRITY = 0x0202
+STATUS_CORRECT = bytes([read_constant("STATUS_CORRECT")])
+BOOT_TIME = 0.5
+BOOT_TIMEOUT = 5.0
+
+TESTER_PRESENT_REQUEST  = b"\x02\x3E\x00"
+TESTER_PRESENT_RESPONSE = b"\x02\x7E\x00"
+TESTER_PRESENT_NO_RESPONSE = b"\x02\x3E\x80"
 TESTER_PRESENT_PERIOD = 2.0
 DISCOVERY_WINDOW = 0.5
 
@@ -76,6 +95,7 @@ CLIENT_CONFIG = {
     **default_client_config,
     "standard_version": 2013,
     "data_identifiers": {DataIdentifier.SystemNameOrEngineType: AsciiDid},
+    "request_timeout": 30,
 }
 
 
@@ -103,17 +123,17 @@ def open_firmware(path):
         raise SystemExit(f"ERROR: {path} is empty")
     return image
 
-def response_id_from_request(request_id: int) -> int:
-    return request_id ^ MAX_DEVICES
+def resp_id_from_req(req_id: int) -> int:
+    return req_id ^ MAX_DEVICES
 
 
-def tester_present_msg():
-    return can.Message(arbitration_id=FUNC_ID, data=TESTER_PRESENT_REQUEST, is_extended_id=True)
+def tester_present_msg(data=TESTER_PRESENT_REQUEST):
+    return can.Message(arbitration_id=FUNC_ID, data=data, is_extended_id=True)
 
 
 def build_client(node_id, functional=False):
     txid = FUNC_ID if functional else node_id
-    rxid = response_id_from_request(node_id)
+    rxid = resp_id_from_req(node_id)
 
     mode = isotp.AddressingMode.Normal_29bits
     addr = isotp.Address(mode, txid=txid, rxid=rxid)
@@ -123,11 +143,10 @@ def build_client(node_id, functional=False):
 
 
 def discover():
-    """How many nodes answered on each ID, for the IDs that answered."""
     reader = can.BufferedReader()
     notifier.add_listener(reader)
 
-    node_ids = {response_id_from_request(id): id for id in range(BASE_ID, BASE_ID + MAX_DEVICES)}
+    node_ids = {resp_id_from_req(id): id for id in range(BASE_ID, BASE_ID + MAX_DEVICES)}
     answers = {}
 
     try:
@@ -161,27 +180,28 @@ def find_name_by_id(node_id):
             raise RuntimeError(f"node {node_id:#06x}: no response") from e
 
 
+def format_ids(node_ids):
+    return ", ".join(f"{node_id:#06x}" for node_id in node_ids)
+
+
 def find_id_by_name(name):
-    """The ID of the only node called name."""
     answers = discover()
+
     conflicts = [node_id for node_id, count in answers.items() if count > 1]
     if conflicts:
-        raise RuntimeError(f"cannot check names, ID conflict on {', '.join(f'{i:#06x}' for i in conflicts)}")
+        raise RuntimeError(f"cannot check names, ID conflict on {format_ids(conflicts)}")
 
     names = {node_id: find_name_by_id(node_id) for node_id in answers}
-    ids = [node_id for node_id in names if names[node_id] == name]
-    if not ids:
-        raise RuntimeError(f"no node named {name!r} (found: {', '.join(names.values()) or 'none'})")
-    if len(ids) > 1:
-        raise RuntimeError(f"name conflict: {name!r} is used by {', '.join(f'{i:#06x}' for i in ids)}")
-    return ids[0]
+    matches = [node_id for node_id, node_name in names.items() if node_name == name]
 
+    if not matches:
+        found = ", ".join(names.values()) or "none"
+        raise RuntimeError(f"no node named {name!r} (found: {found})")
 
-def pre_programming(node_id):
-    with build_client(node_id, functional=True) as func:
-        with func.suppress_positive_response:
-            func.change_session(DSC.Session.extendedDiagnosticSession)
-            func.communication_control(CC.ControlType.disableRxAndTx, NORMAL_MSGS)
+    if len(matches) > 1:
+        raise RuntimeError(f"name conflict: {name!r} is used by {format_ids(matches)}")
+
+    return matches[0]
 
 
 def print_nodes():
@@ -194,10 +214,70 @@ def print_nodes():
         print(f"{node_id:#06x}  {find_name_by_id(node_id) if count == 1 else 'ID conflict'}")
 
 
+def pre_programming(node_id):
+    with build_client(node_id, functional=True) as func:
+        with func.suppress_positive_response:
+            func.change_session(DSC.Session.extendedDiagnosticSession)
+            func.communication_control(CC.ControlType.disableRxAndTx, NORMAL_MSGS)
+
+
+def wait_for_bootloader(client):
+    deadline = time.monotonic() + BOOT_TIMEOUT
+    time.sleep(BOOT_TIME)
+    while time.monotonic() < deadline:
+        try:
+            client.change_session(DSC.Session.programmingSession)
+            return
+        except TimeoutException:
+            pass
+    raise RuntimeError("bootloader did not start")
+
+
+def erase_memory(client, location):
+    client.start_routine(
+        Routine.EraseMemory,
+        bytes([location.alfid.get_byte_as_int()]) +
+        location.get_address_bytes() +
+        location.get_memorysize_bytes()
+    )
+
+
+def request_download(client, location, image):
+    response = client.request_download(location)
+    block_size = response.service_data.max_length - 2  # service ID and sequence counter
+
+    for number, offset in enumerate(range(0, len(image), block_size), start=1):
+        block = image[offset:offset + block_size]
+        client.transfer_data(number & 0xFF, block)
+        print(f"\rDownloading {(offset + len(block)) * 100 // len(image)}%", end="", flush=True)
+    print()
+
+    client.request_transfer_exit()
+
+
+def check_integrity(client, image):
+    response = client.start_routine(CHECK_INTEGRITY, hashlib.sha256(image).digest())
+    if response.service_data.routine_status_record != STATUS_CORRECT:
+        raise RuntimeError("SHA-256 mismatch, the application was not installed")
+
+
 def programming(node_id, image):
+    location = MemoryLocation(APPLICATION_BASE, len(image), address_format=32, memorysize_format=32)
+
     with build_client(node_id) as client:
         client.change_session(DSC.Session.extendedDiagnosticSession)
         client.change_session(DSC.Session.programmingSession)
+        wait_for_bootloader(client)
+
+        erase_memory(client, location)
+        request_download(client, location, image)
+        check_integrity(client, image)
+
+
+def reset(node_id):
+    with build_client(node_id) as client:
+        client.ecu_reset(ECUReset.ResetType.hardReset)
+
 
 def post_programming(node_id):
     with build_client(node_id, functional=True) as func:
@@ -215,14 +295,18 @@ def run(node_id, image):
         raise RuntimeError(f"ID conflict: {count} nodes answered on {node_id:#06x}")
     print(f"Programming node {node_id:#06x} ({find_name_by_id(node_id)})")
 
-    task = bus.send_periodic(tester_present_msg(), TESTER_PRESENT_PERIOD)
+    task = bus.send_periodic(tester_present_msg(TESTER_PRESENT_NO_RESPONSE), TESTER_PRESENT_PERIOD)
     try:
         pre_programming(node_id)
         programming(node_id, image)
-        time.sleep(1.0)
-    finally:
-        # post_programming(node_id)
+
+        # TesterPresent would hold the node in its bootloader after the reset
         task.stop()
+        reset(node_id)
+        print("Done")
+    finally:
+        task.stop()
+        post_programming(node_id)
 
 
 def main():

@@ -9,6 +9,15 @@ static ACAN2515 *can_ptr = nullptr;
 static BootloaderSettings *settings_ptr = nullptr;
 
 bool uds_tx_enabled = true;
+bool uds_programming_preconditions_met = true;
+
+static uint8_t session_type = UDS_LEV_DS_DS;
+
+extern "C" char __flash_binary_start;
+
+static bool in_application() {
+    return (uint32_t)&__flash_binary_start == APPLICATION_BASE;
+}
 
 __attribute__((weak))
 UDSErr_t uds_user_event(UDSServer_t *srv, UDSEvent_t ev, void *arg) {
@@ -17,10 +26,10 @@ UDSErr_t uds_user_event(UDSServer_t *srv, UDSEvent_t ev, void *arg) {
 }
 
 static UDSErr_t comm_ctrl(const UDSServer_t *srv, const UDSCommCtrlArgs_t *a) {
-    // The default session has no timeout that would turn TX back on
     if (srv->sessionType == UDS_LEV_DS_DS) {
         return UDS_NRC_ServiceNotSupportedInActiveSession;
     }
+
     if (!(a->commType & UDS_CTP_NCM)) {
         return UDS_NRC_RequestOutOfRange;
     }
@@ -43,7 +52,48 @@ static UDSErr_t comm_ctrl(const UDSServer_t *srv, const UDSCommCtrlArgs_t *a) {
     }
 }
 
+static UDSErr_t session_ctrl(const UDSServer_t *srv, UDSDiagSessCtrlArgs_t *a) {
+    if (a->type == UDS_LEV_DS_PRGS) {
+        // Two deliberate steps: only from extendedDiagnosticSession
+        if (srv->sessionType != UDS_LEV_DS_EXTDS && srv->sessionType != UDS_LEV_DS_PRGS) {
+            return UDS_NRC_SubFunctionNotSupportedInActiveSession;
+        }
+        if (in_application() && !uds_programming_preconditions_met) {
+            return UDS_NRC_ConditionsNotCorrect;
+        }
+    }
+
+    if (a->type == UDS_LEV_DS_DS) {
+        uds_tx_enabled = true;
+    }
+
+    a->p2_ms = UDS_P2_MS;
+    a->p2_star_ms = UDS_P2_STAR_MS;
+    return UDS_OK;
+}
+
+// The application only answers discovery (TesterPresent, handled by the library),
+// its name and the switch to the bootloader. The rest is for the bootloader.
+static bool allowed_in_application(UDSEvent_t ev) {
+    switch (ev) {
+        case UDS_EVT_Err:
+        case UDS_EVT_SessionTimeout:
+        case UDS_EVT_DiagSessCtrl:
+        case UDS_EVT_ReadDataByIdent: {
+            return true;
+        }
+
+        default: {
+            return false;
+        }
+    }
+}
+
 static UDSErr_t fn(UDSServer_t *srv, UDSEvent_t ev, void *arg) {
+    if (in_application() && !allowed_in_application(ev)) {
+        return UDS_NRC_ServiceNotSupported;
+    }
+
     switch (ev) {
         case UDS_EVT_Err: {
             UDSErr_t *p_err = (UDSErr_t *)arg;
@@ -58,10 +108,7 @@ static UDSErr_t fn(UDSServer_t *srv, UDSEvent_t ev, void *arg) {
         }
 
         case UDS_EVT_DiagSessCtrl: {
-            if (((UDSDiagSessCtrlArgs_t *)arg)->type == UDS_LEV_DS_DS) {
-                uds_tx_enabled = true;
-            }
-            return UDS_OK;
+            return session_ctrl(srv, (UDSDiagSessCtrlArgs_t *)arg);
         }
 
         case UDS_EVT_CommCtrl: {
@@ -107,8 +154,8 @@ void uds_server_init(ACAN2515 &_can, BootloaderSettings &_settings) {
     can_ptr = &_can;
     settings_ptr = &_settings;
 
-    const uint32_t req_id  = BootloaderSettings::UDS_BASE_ID + settings_ptr->getId();
-    const uint32_t resp_id = req_id ^ BootloaderSettings::UDS_MAX_DEVICES;
+    const uint32_t req_id  = UDS_BASE_ID + settings_ptr->getId();
+    const uint32_t resp_id = req_id ^ UDS_MAX_DEVICES;
 
     UDSErr_t err = UDSServerInit(&srv);
     if (UDS_OK != err) {
@@ -117,7 +164,7 @@ void uds_server_init(ACAN2515 &_can, BootloaderSettings &_settings) {
         while (1);
     }
 
-    err = UDSServerTpISOTpCInit(&tp, req_id, resp_id, BootloaderSettings::UDS_FUNC_ID);
+    err = UDSServerTpISOTpCInit(&tp, req_id, resp_id, UDS_FUNC_ID);
     if (UDS_OK != err) {
         Serial.print("UDSServerTpISOTpCInit failed with err: ");
         Serial.println(UDSErrToStr(err));
@@ -126,10 +173,32 @@ void uds_server_init(ACAN2515 &_can, BootloaderSettings &_settings) {
 
     srv.tp = &tp.hdl;
     srv.fn = fn;
+
+    // The application handed over: the tester is already in programmingSession
+    if (!in_application() && settings_ptr->isRecovery()) {
+        srv.sessionType = UDS_LEV_DS_PRGS;
+    }
 }
 
 void uds_server_poll() {
     UDSServerPoll(&srv);
+
+    // Wait until the answer to the session change is sent
+    if (srv.requestInProgress) {
+        return;
+    }
+    session_type = srv.sessionType;
+
+    // Programming happens in the bootloader, see uds_server_init()
+    if (session_type == UDS_LEV_DS_PRGS && in_application()) {
+        settings_ptr->setRecovery(true);
+        Serial.flush();
+        rp2040.reboot();
+    }
+}
+
+uint8_t uds_session_type() {
+    return session_type;
 }
 
 extern "C" __attribute__((used))
