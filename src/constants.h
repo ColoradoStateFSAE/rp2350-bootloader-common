@@ -1,6 +1,9 @@
 #pragma once
 #include <cstdint>
 
+const uint32_t KB                = 1024;
+const uint32_t MB                = KB * KB;
+
 const int CAN_SCK_PIN               = 10;
 const int CAN_MOSI_PIN              = 11;
 const int CAN_MISO_PIN              = 12;
@@ -28,9 +31,6 @@ const uint8_t STATUS_CORRECT = 0x01;
 const uint8_t STATUS_SHA256_MISMATCH = 0x02;
 
 // Flash layout
-const uint32_t KB                = 1024;
-const uint32_t MB                = KB * KB;
-
 const uint32_t FLASH_BASE        = 0x10000000;
 const uint32_t FLASH_SIZE        = 2 * MB;
 const uint32_t BOOT_SIZE         = 128 * KB;
